@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Ramo — mariposas ajustables</title>
+<style>
+  :root{--bg1:#061023;--bg2:#0e1530;--accent:#ffd43b;--leaf:#2d7a3a;--stem:#24592b;--sparkle:#ffe6a3;}
+  html,body{height:100%;margin:0;font-family:Inter,Arial,sans-serif;background:linear-gradient(180deg,var(--bg1),var(--bg2));color:#fff;overflow:hidden}
+  .overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:linear-gradient(180deg,rgba(0,0,0,0.88),rgba(1,3,6,0.95));z-index:9999}
+  .play-circle{width:200px;height:200px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:radial-gradient(circle at 30% 30%, #fff 0%, #fff2b8 12%, #ffd43b 42%);box-shadow:0 30px 80px rgba(0,0,0,0.6);cursor:pointer;border:6px solid rgba(255,255,255,0.12)}
+  .play-icon{width:0;height:0;border-left:44px solid #111;border-top:26px solid transparent;border-bottom:26px solid transparent;margin-left:6px}
+  .hint{color:rgba(255,255,255,0.85);text-align:center;max-width:640px;font-size:14px}
+  .stage{position:relative;width:100vw;height:100vh;display:flex;align-items:center;justify-content:center}
+  .scene{width:100vw;height:100vh;padding:18px;position:relative;overflow:hidden}
+  .title{position:absolute;left:50%;top:12px;transform:translateX(-50%);z-index:60;font-weight:900;font-size:28px;color:var(--accent)}
+  .subtitle{position:absolute;left:50%;top:46px;transform:translateX(-50%);z-index:60;font-weight:600;font-size:14px;color:rgba(255,255,255,0.9)}
+  .bouquet{position:relative;width:100%;height:100%;pointer-events:none}
+  .flowerWrap{position:absolute;width:180px;height:300px;opacity:0;transform:translateY(80px) scale(.1);transition:transform .9s,opacity .6s}
+  .flowerWrap.grown{opacity:1;transform:translateY(0) scale(1)}
+  .flowerWrap.sway{animation:sway 6s ease-in-out infinite}
+  @keyframes sway{0%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-8px) rotate(4deg)}100%{transform:translateY(0) rotate(-2deg)}}
+  .petal{opacity:1;mix-blend-mode:normal;stroke:none}
+  .ground{position:absolute;left:0;right:0;bottom:0;height:80px;background:linear-gradient(180deg,rgba(0,0,0,0.28),rgba(0,0,0,0.6));z-index:40}
+  .options{position:absolute;left:18px;top:18px;z-index:90;background:rgba(255,255,255,0.03);padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);color:#fff;font-size:13px}
+  .options label{display:block;margin-bottom:6px}
+  .controls{position:absolute;right:18px;bottom:18px;z-index:90;display:flex;gap:8px}
+  .btn{background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.06);color:#fff;padding:8px 12px;border-radius:10px;cursor:pointer}
+  .butterfly{position:absolute;width:56px;height:56px;z-index:80;pointer-events:none;filter:drop-shadow(0 6px 18px rgba(0,0,0,0.45))}
+  .sparkle{position:absolute;width:8px;height:8px;border-radius:50%;background:var(--sparkle);opacity:0.95;pointer-events:none;z-index:75;box-shadow:0 0 12px rgba(255,220,120,0.6)}
+  @media (max-width:720px){ .play-circle{width:140px;height:140px} .title{font-size:18px} }
+</style>
+</head>
+<body>
+  <!-- audio: local file must be named cancion.mp3 and be next to this HTML -->
+  <audio id="audio" preload="auto" style="display:none"></audio>
+
+  <div class="overlay" id="overlay">
+    <div class="play-circle" id="playBtn" role="button" aria-label="Reproducir ramo">
+      <div class="play-icon" aria-hidden="true"></div>
+    </div>
+    <div class="hint">Pulsa para abrir el ramo y reproducir la canción (archivo <code>cancion.mp3</code> en la misma carpeta).</div>
+  </div>
+
+  <div class="stage" id="stage" aria-hidden="true">
+    <div class="scene" id="scene">
+      <div class="title">Para usted, mi reina bella — Johana</div>
+      <div class="subtitle">Con cariño, Johana</div>
+
+      <div class="options" id="options">
+        <label>Nº de flores: <span id="numLabel">20</span></label>
+        <input id="numRange" type="range" min="5" max="40" value="20">
+        <label style="margin-top:8px"><input id="decToggle" type="checkbox" checked> Mostrar decoración</label>
+
+        <hr style="border:none;border-top:1px solid rgba(255,255,255,0.04);margin:8px 0">
+
+        <!-- nuevos controles de mariposas -->
+        <label>Mariposas: <span id="bfCountLabel">8</span></label>
+        <input id="bfCount" type="range" min="0" max="40" value="8">
+
+        <label style="margin-top:6px">Velocidad mariposas: <span id="bfSpeedLabel">1.0</span>x</label>
+        <input id="bfSpeed" type="range" min="0.4" max="3.0" step="0.1" value="1.0">
+      </div>
+
+      <div class="bouquet" id="bouquet" aria-live="polite"></div>
+      <div class="ground"></div>
+
+      <div class="controls">
+        <button id="stopBtn" class="btn">⏹ Detener</button>
+        <button id="restartBtn" class="btn">🔁 Reiniciar</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* Variables UI */
+const overlay = document.getElementById('overlay');
+const playBtn = document.getElementById('playBtn');
+const bouquet = document.getElementById('bouquet');
+const audioEl = document.getElementById('audio');
+const numRange = document.getElementById('numRange');
+const numLabel = document.getElementById('numLabel');
+const decToggle = document.getElementById('decToggle');
+const stopBtn = document.getElementById('stopBtn');
+const restartBtn = document.getElementById('restartBtn');
+
+const bfCount = document.getElementById('bfCount');
+const bfCountLabel = document.getElementById('bfCountLabel');
+const bfSpeed = document.getElementById('bfSpeed');
+const bfSpeedLabel = document.getElementById('bfSpeedLabel');
+
+let butterflies = [];    // array of butterfly nodes
+let sparkleTimer = null;
+
+/* Actualiza labels en tiempo real */
+numRange.addEventListener('input', ()=> numLabel.textContent = numRange.value);
+bfCount.addEventListener('input', ()=> bfCountLabel.textContent = bfCount.value);
+bfSpeed.addEventListener('input', ()=> bfSpeedLabel.textContent = bfSpeed.value);
+
+/* --- Flower SVG factory (petals placed in polar coordinates) --- */
+function createSunflowerSVG({scale=1, petalCount=14} = {}){
+  const ns = 'http://www.w3.org/2000/svg';
+  const svgW = 220, svgH = 360;
+  const svg = document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox', `0 0 ${svgW} ${svgH}`);
+  svg.style.width = (160 * scale) + 'px';
+  svg.style.height = (300 * scale) + 'px';
+
+  const cx = 110, cy = 140;
+  const stem = document.createElementNS(ns,'path');
+  stem.setAttribute('d', `M${cx} 150 L${cx+2} 300 L${cx-12} 300 L${cx-10} 150 Z`);
+  stem.setAttribute('fill','#2e6b32');
+  svg.appendChild(stem);
+
+  const leaf1 = document.createElementNS(ns,'path'); leaf1.setAttribute('d','M70 230 C40 210, 40 180, 80 170 C70 200, 85 220, 70 230 Z'); leaf1.setAttribute('fill','#2c7a43');
+  const leaf2 = document.createElementNS(ns,'path'); leaf2.setAttribute('d','M150 230 C180 210, 180 180, 140 170 C150 200, 135 220, 150 230 Z'); leaf2.setAttribute('fill','#2c7a43');
+  svg.appendChild(leaf1); svg.appendChild(leaf2);
+
+  const outerR = 70;
+  const petRx = 16, petRy = 36;
+  const petColor = '#ffd43b';
+  for(let i=0;i<petalCount;i++){
+    const angleDeg = i * (360 / petalCount);
+    const angle = angleDeg * Math.PI/180;
+    const px = cx + outerR * Math.sin(angle);
+    const py = cy - outerR * Math.cos(angle);
+    const pet = document.createElementNS(ns,'ellipse');
+    pet.setAttribute('cx', px);
+    pet.setAttribute('cy', py);
+    pet.setAttribute('rx', petRx);
+    pet.setAttribute('ry', petRy);
+    pet.setAttribute('fill', petColor);
+    pet.setAttribute('transform', `rotate(${angleDeg} ${px} ${py})`);
+    pet.setAttribute('class','petal');
+    svg.appendChild(pet);
+  }
+
+  const innerR = 40;
+  const innerColor = '#ffd89a';
+  for(let j=0;j<8;j++){
+    const angleDeg = j * (360/8);
+    const angle = angleDeg * Math.PI/180;
+    const px = cx + innerR * Math.sin(angle);
+    const py = cy - innerR * Math.cos(angle);
+    const p = document.createElementNS(ns,'ellipse');
+    p.setAttribute('cx', px);
+    p.setAttribute('cy', py);
+    p.setAttribute('rx', 10);
+    p.setAttribute('ry', 22);
+    p.setAttribute('fill', innerColor);
+    p.setAttribute('transform', `rotate(${angleDeg} ${px} ${py})`);
+    svg.appendChild(p);
+  }
+
+  const centerOuter = document.createElementNS(ns,'circle'); centerOuter.setAttribute('cx', cx); centerOuter.setAttribute('cy', cy); centerOuter.setAttribute('r', 30); centerOuter.setAttribute('fill','#3a2a17');
+  const centerInner = document.createElementNS(ns,'circle'); centerInner.setAttribute('cx', cx); centerInner.setAttribute('cy', cy); centerInner.setAttribute('r', 12); centerInner.setAttribute('fill','#1b0f07');
+  svg.appendChild(centerOuter); svg.appendChild(centerInner);
+
+  return svg;
+}
+
+/* Disposición en rejilla para evitar solapamiento exagerado */
+function populateBouquet(N=20){
+  bouquet.innerHTML = '';
+  const W = window.innerWidth, H = window.innerHeight;
+  const rows = 3;
+  const cols = Math.ceil(N/rows);
+  let idx = 0;
+  for(let r=0;r<rows;r++){
+    for(let c=0;c<cols;c++){
+      if(idx>=N) break;
+      const wrap = document.createElement('div');
+      wrap.className = 'flowerWrap';
+      const size = 0.8 + Math.random()*0.3;
+      wrap.style.width = (160*size) + 'px';
+      wrap.style.height = (300*size) + 'px';
+      const left = 0.08*W + c * ((0.84*W)/(Math.max(1,cols-1))) + (Math.random()*24-12);
+      const bottom = 40 + r*(H*0.17) + (Math.random()*18-8);
+      wrap.style.left = (left - 80*size) + 'px';
+      wrap.style.bottom = bottom + 'px';
+      wrap.style.zIndex = 30 + idx;
+      const svg = createSunflowerSVG({scale:size, petalCount: 12 + Math.round(Math.random()*4)});
+      wrap.appendChild(svg);
+      bouquet.appendChild(wrap);
+      idx++;
+    }
+  }
+}
+
+function animateBouquet(){
+  const items = Array.from(bouquet.children);
+  items.forEach((el,i)=>{
+    setTimeout(()=> {
+      el.classList.add('grown');
+      setTimeout(()=> el.classList.add('sway'), 600 + Math.random()*700);
+    }, i*110 + Math.random()*140);
+  });
+}
+
+function createButterfly(xPct=0.1, yPct=0.12, color1='#ffd6a8', color2='#ffb47a', duration=9000){
+  const bf = document.createElement('div');
+  bf.className = 'butterfly';
+  bf.style.left = (xPct * window.innerWidth) + 'px';
+  bf.style.top = (yPct * window.innerHeight) + 'px';
+  bf.innerHTML = `<svg viewBox="0 0 64 64" width="56" height="56" aria-hidden="true"><g transform="translate(0,4)"><ellipse cx="18" cy="18" rx="12" ry="16" fill="${color1}" /><ellipse cx="46" cy="18" rx="12" ry="16" fill="${color2}" /><circle cx="32" cy="24" r="4" fill="#2b1a12"/></g></svg>`;
+  document.body.appendChild(bf);
+
+  const startX = parseFloat(bf.style.left);
+  const startY = parseFloat(bf.style.top);
+  const endX = Math.random() * window.innerWidth;
+  const endY = Math.random() * (window.innerHeight*0.6);
+
+  const anim = bf.animate([
+    { transform: 'translate(0px,0px) rotate(0deg)', opacity: 0.98 },
+    { transform: `translate(${endX - startX}px, ${endY - startY}px) rotate(${(Math.random()*60)-30}deg)`, opacity: 0.98 }
+  ], { duration: duration + Math.random()*1200 - 600, iterations: Infinity, direction: 'alternate', easing: 'ease-in-out' });
+
+  butterflies.push({node: bf, anim});
+}
+
+function spawnSparkle(x,y){
+  if(!decToggle.checked) return;
+  const s = document.createElement('div'); s.className='sparkle';
+  s.style.left = x + 'px'; s.style.top = y + 'px';
+  document.body.appendChild(s);
+  const d = 1600 + Math.random()*1400;
+  s.animate([{transform:'translateY(0) scale(0.7)', opacity:0.95},{transform:'translateY(-140px) scale(1.1)', opacity:0}], {duration:d, easing:'ease-out'});
+  setTimeout(()=> s.remove(), d+60);
+}
+
+function openRamo(){
+  overlay.style.display = 'none';
+  const N = parseInt(numRange.value, 10) || 20;
+  populateBouquet(N);
+  setTimeout(()=> animateBouquet(), 80);
+
+  // decoración: butterflies controlled by bfCount & bfSpeed
+  if(decToggle.checked){
+    const nButterflies = parseInt(bfCount.value, 10) || 8;
+    const speedFactor = parseFloat(bfSpeed.value) || 1.0;
+    const baseDuration = 9000; // ms base; lower = faster
+    for(let k=0;k<nButterflies;k++){
+      const x = Math.random() * 0.9 + 0.05; // start X pct
+      const y = Math.random() * 0.25 + 0.06; // start Y pct
+      const c1 = ['#ffd6a8','#ffb6c1','#ffd27a','#ffe6b3'][Math.floor(Math.random()*4)];
+      const c2 = ['#ffb47a','#ffd27a','#ffd89a','#ffc0d1'][Math.floor(Math.random()*4)];
+      let dur = Math.max(600, Math.round(baseDuration / speedFactor + (Math.random()*1200 - 600)));
+      createButterfly(x, y, c1, c2, dur);
+    }
+
+    sparkleTimer = setInterval(()=> {
+      const x = (window.innerWidth*0.2) + Math.random()*(window.innerWidth*0.6);
+      const y = window.innerHeight - (60 + Math.random()*120);
+      spawnSparkle(x,y);
+    }, 360);
+  }
+
+  // reproducir cancion local (usuario debe disponer cancion.mp3 junto al HTML)
+  audioEl.src = 'cancion.mp3';
+  audioEl.play().catch(err=>console.warn('play error',err));
+}
+
+function stopAll(){
+  try{ audioEl.pause(); }catch(e){}
+  if(sparkleTimer){ clearInterval(sparkleTimer); sparkleTimer = null; }
+  butterflies.forEach(b => { try{ b.anim.cancel(); }catch(e){}; if(b.node && b.node.remove) b.node.remove(); });
+  butterflies = [];
+}
+
+function restartAll(){
+  stopAll();
+  bouquet.innerHTML = '';
+  overlay.style.display = '';
+  audioEl.src = '';
+}
+
+playBtn.addEventListener('click', openRamo);
+stopBtn.addEventListener('click', stopAll);
+restartBtn.addEventListener('click', restartAll);
+numRange.addEventListener('input', ()=> numLabel.textContent = numRange.value);
+
+</script>
+</body>
+</html>
